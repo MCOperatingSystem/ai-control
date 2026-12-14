@@ -1,0 +1,25 @@
+{
+	"schemaVersion": 1,
+	"id": "aicontrol",
+	"version": "${version}",
+	"name": "AI Control",
+	"description": "Lets the Local AI app on your PC play Minecraft: take over your player, play as its own bot next to you, or watch you play and learn. Rewards come from simple rules you set in a node editor.",
+	"authors": ["Kinggregv2"],
+	"contact": {
+		"sources": "https://github.com/MCOperatingSystem/ai-control"
+	},
+	"license": "GPL-3.0-or-later",
+	"environment": "client",
+	"entrypoints": {
+		"client": ["net.kinggregv.aicontrol.client.AiControlClient"]
+	},
+	"mixins": [
+		{"config": "aicontrol.client.mixins.json", "environment": "client"}
+	],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "${minecraft}",
+		"java": ">=${java}",
+		"fabric-api": "*"
+	}
+}

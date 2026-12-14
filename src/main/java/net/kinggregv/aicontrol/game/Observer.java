@@ -1,0 +1,289 @@
+/*
+ * AI Control - lets a local AI play Minecraft.
+ * Copyright (C) 2026 Kinggregv2
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package net.kinggregv.aicontrol.game;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import net.kinggregv.aicontrol.graph.NodeType;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+
+/** Builds what the AI sees from a player (your own player, or the bot), only for the inputs wired into the AI. */
+public final class Observer {
+	public static final double REACH = 4.5;
+	private static final int ENTITY_RANGE = 24;
+	private static final int BLOCK_RANGE = 8;
+	/** Blocks too common to be worth listing as "notable". */
+	private static final Set<String> COMMON = Set.of("air", "cave_air", "void_air", "stone", "dirt", "grass_block", "deepslate",
+		"tuff", "andesite", "diorite", "granite", "netherrack", "sand", "sandstone", "gravel", "short_grass", "tall_grass",
+		"bedrock", "end_stone", "calcite", "podzol", "coarse_dirt", "snow", "fern", "large_fern", "red_sand", "terracotta",
+		"blackstone", "basalt", "soul_sand", "soul_soil", "moss_block", "mud", "clay", "dripstone_block", "cobblestone");
+
+	private Observer() {}
+
+	public static JsonObject observe(Player p, Set<NodeType> inputs) {
+		JsonObject o = new JsonObject();
+		if (inputs.contains(NodeType.IN_PLAYER)) o.add("player", player(p));
+		if (inputs.contains(NodeType.IN_LOOKING)) o.add("looking_at", lookingAt(p));
+		if (inputs.contains(NodeType.IN_ENTITIES)) o.add("entities", entities(p));
+		if (inputs.contains(NodeType.IN_BLOCKS)) o.add("blocks", blocks(p));
+		if (inputs.contains(NodeType.IN_INVENTORY)) o.add("inventory", inventory(p));
+		return o;
+	}
+
+	static String id(BlockState s) {
+		return shortId(BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString());
+	}
+
+	static String id(Entity e) {
+		return shortId(BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString());
+	}
+
+	static String id(ItemStack s) {
+		return shortId(BuiltInRegistries.ITEM.getKey(s.getItem()).toString());
+	}
+
+	/** "minecraft:stone" -> "stone"; other mods keep their namespace. */
+	static String shortId(String id) {
+		return id.startsWith("minecraft:") ? id.substring(10) : id;
+	}
+
+	static double round(double v) {
+		return Math.round(v * 10) / 10.0;
+	}
+
+	private static JsonObject player(Player p) {
+		Level level = p.level();
+		JsonObject o = new JsonObject();
+		JsonArray pos = new JsonArray();
+		pos.add(round(p.getX()));
+		pos.add(round(p.getY()));
+		pos.add(round(p.getZ()));
+		o.add("pos", pos);
+		o.addProperty("yaw", round(wrap(p.getYRot())));
+		o.addProperty("pitch", round(p.getXRot()));
+		o.addProperty("facing", p.getDirection().getName());
+		o.addProperty("health", round(p.getHealth()));
+		o.addProperty("max_health", round(p.getMaxHealth()));
+		o.addProperty("food", p.getFoodData().getFoodLevel());
+		o.addProperty("armor", p.getArmorValue());
+		o.addProperty("xp_level", p.experienceLevel);
+		o.addProperty("air", p.getAirSupply());
+		o.addProperty("on_ground", p.onGround());
+		o.addProperty("in_water", p.isInWater());
+		o.addProperty("in_lava", p.isInLava());
+		o.addProperty("on_fire", p.isOnFire());
+		o.addProperty("dimension", shortId(level.dimension().identifier().toString()));
+		level.getBiome(p.blockPosition()).unwrapKey().ifPresent(k -> o.addProperty("biome", shortId(k.identifier().toString())));
+		//? if >=26.1 {
+		long time = level.getOverworldClockTime();
+		//?} else {
+		/*long time = level.getDayTime();
+		*///?}
+		o.addProperty("time_of_day", Math.floorMod(time, 24000L));
+		o.addProperty("daytime", level.isBrightOutside());
+		return o;
+	}
+
+	static float wrap(float yaw) {
+		yaw %= 360f;
+		if (yaw >= 180f) yaw -= 360f;
+		if (yaw < -180f) yaw += 360f;
+		return yaw;
+	}
+
+	/** The entity under the crosshair within reach, or null. */
+	public static EntityHitResult entityHit(Player p, double reach) {
+		Vec3 eye = p.getEyePosition();
+		Vec3 end = eye.add(p.getViewVector(1f).scale(reach));
+		AABB box = p.getBoundingBox().expandTowards(p.getViewVector(1f).scale(reach)).inflate(1);
+		Entity best = null;
+		Vec3 bestAt = null;
+		double bestDist = reach * reach;
+		for (Entity e : p.level().getEntities(p, box, e -> e.isPickable() && !e.isSpectator())) {
+			AABB bb = e.getBoundingBox().inflate(e.getPickRadius());
+			var hit = bb.clip(eye, end);
+			if (bb.contains(eye)) {
+				best = e;
+				bestAt = eye;
+				bestDist = 0;
+			} else if (hit.isPresent()) {
+				double d = eye.distanceToSqr(hit.get());
+				if (d < bestDist) {
+					best = e;
+					bestAt = hit.get();
+					bestDist = d;
+				}
+			}
+		}
+		return best == null ? null : new EntityHitResult(best, bestAt);
+	}
+
+	/** What's under the crosshair: the closer of the block and the entity in reach. */
+	public static HitResult crosshair(Player p) {
+		HitResult block = p.pick(REACH, 1f, false);
+		EntityHitResult entity = entityHit(p, REACH);
+		if (entity != null) {
+			double de = p.getEyePosition().distanceToSqr(entity.getLocation());
+			if (block.getType() == HitResult.Type.MISS || de < p.getEyePosition().distanceToSqr(block.getLocation())) return entity;
+		}
+		return block;
+	}
+
+	private static JsonObject lookingAt(Player p) {
+		JsonObject o = new JsonObject();
+		HitResult hit = crosshair(p);
+		double dist = round(Math.sqrt(p.getEyePosition().distanceToSqr(hit.getLocation())));
+		if (hit instanceof EntityHitResult eh) {
+			o.addProperty("type", "entity");
+			o.addProperty("id", id(eh.getEntity()));
+			o.addProperty("distance", dist);
+			if (eh.getEntity() instanceof LivingEntity le) o.addProperty("health", round(le.getHealth()));
+		} else if (hit instanceof BlockHitResult bh && hit.getType() == HitResult.Type.BLOCK) {
+			o.addProperty("type", "block");
+			o.addProperty("id", id(p.level().getBlockState(bh.getBlockPos())));
+			o.addProperty("face", bh.getDirection().getName());
+			o.addProperty("distance", dist);
+		} else {
+			o.addProperty("type", "nothing");
+		}
+		return o;
+	}
+
+	private static JsonArray entities(Player p) {
+		List<Entity> list = new ArrayList<>(p.level().getEntities(p, p.getBoundingBox().inflate(ENTITY_RANGE),
+			e -> e instanceof LivingEntity && e.isAlive() && !e.isSpectator()));
+		list.sort(Comparator.comparingDouble(p::distanceToSqr));
+		JsonArray out = new JsonArray();
+		for (Entity e : list.subList(0, Math.min(12, list.size()))) {
+			JsonObject o = new JsonObject();
+			o.addProperty("id", id(e));
+			if (e instanceof Player) o.addProperty("name", e.getName().getString());
+			o.addProperty("dx", round(e.getX() - p.getX()));
+			o.addProperty("dy", round(e.getY() - p.getY()));
+			o.addProperty("dz", round(e.getZ() - p.getZ()));
+			o.addProperty("distance", round(p.distanceTo(e)));
+			o.addProperty("hostile", e instanceof Enemy);
+			if (e instanceof LivingEntity le) o.addProperty("health", round(le.getHealth()));
+			out.add(o);
+		}
+		return out;
+	}
+
+	private static JsonObject blocks(Player p) {
+		Level level = p.level();
+		BlockPos feet = p.blockPosition();
+		Direction f = p.getDirection();
+		JsonObject o = new JsonObject();
+		o.addProperty("below", id(level.getBlockState(feet.below())));
+		o.addProperty("feet", id(level.getBlockState(feet)));
+		o.addProperty("above_head", id(level.getBlockState(feet.above(2))));
+		o.addProperty("front_feet", id(level.getBlockState(feet.relative(f))));
+		o.addProperty("front_head", id(level.getBlockState(feet.relative(f).above())));
+		o.addProperty("front_below", id(level.getBlockState(feet.relative(f).below())));
+		o.addProperty("left", id(level.getBlockState(feet.relative(f.getCounterClockWise()))));
+		o.addProperty("right", id(level.getBlockState(feet.relative(f.getClockWise()))));
+		o.addProperty("behind", id(level.getBlockState(feet.relative(f.getOpposite()))));
+
+		// the closest few of each notable block within BLOCK_RANGE
+		Map<String, BlockPos> nearest = new HashMap<>();
+		BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+		for (int dx = -BLOCK_RANGE; dx <= BLOCK_RANGE; dx++) {
+			for (int dy = -4; dy <= 4; dy++) {
+				for (int dz = -BLOCK_RANGE; dz <= BLOCK_RANGE; dz++) {
+					m.set(feet.getX() + dx, feet.getY() + dy, feet.getZ() + dz);
+					String id = id(level.getBlockState(m));
+					if (COMMON.contains(id)) continue;
+					BlockPos old = nearest.get(id);
+					if (old == null || old.distSqr(feet) > m.distSqr(feet)) nearest.put(id, m.immutable());
+				}
+			}
+		}
+		List<Map.Entry<String, BlockPos>> sorted = new ArrayList<>(nearest.entrySet());
+		sorted.sort(Comparator.comparingDouble(e -> e.getValue().distSqr(feet)));
+		JsonArray notable = new JsonArray();
+		for (var e : sorted.subList(0, Math.min(16, sorted.size()))) {
+			JsonObject b = new JsonObject();
+			b.addProperty("id", e.getKey());
+			b.addProperty("dx", e.getValue().getX() - feet.getX());
+			b.addProperty("dy", e.getValue().getY() - feet.getY());
+			b.addProperty("dz", e.getValue().getZ() - feet.getZ());
+			notable.add(b);
+		}
+		o.add("nearby", notable);
+		return o;
+	}
+
+	private static JsonObject inventory(Player p) {
+		Inventory inv = p.getInventory();
+		JsonObject o = new JsonObject();
+		o.addProperty("selected_slot", inv.getSelectedSlot() + 1);
+		o.addProperty("held", stackName(p.getMainHandItem()));
+		JsonArray hotbar = new JsonArray();
+		for (int i = 0; i < 9; i++) hotbar.add(stackName(inv.getItem(i)));
+		o.add("hotbar", hotbar);
+		JsonArray armor = new JsonArray();
+		for (EquipmentSlot s : new EquipmentSlot[] {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
+			ItemStack st = p.getItemBySlot(s);
+			if (!st.isEmpty()) armor.add(id(st));
+		}
+		o.add("armor", armor);
+		Map<String, Integer> totals = new HashMap<>();
+		for (int i = 9; i < 36; i++) {
+			ItemStack st = inv.getItem(i);
+			if (!st.isEmpty()) totals.merge(id(st), st.getCount(), Integer::sum);
+		}
+		JsonObject rest = new JsonObject();
+		totals.forEach(rest::addProperty);
+		o.add("other_items", rest);
+		return o;
+	}
+
+	private static String stackName(ItemStack s) {
+		return s.isEmpty() ? "empty" : s.getCount() > 1 ? id(s) + " x" + s.getCount() : id(s);
+	}
+
+	/** Every item the player carries, for the "Get items" reward. */
+	public static int itemCount(Player p) {
+		Inventory inv = p.getInventory();
+		int n = 0;
+		for (int i = 0; i < inv.getContainerSize(); i++) n += inv.getItem(i).getCount();
+		return n;
+	}
+}

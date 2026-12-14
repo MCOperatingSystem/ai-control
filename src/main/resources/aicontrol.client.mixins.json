@@ -1,0 +1,7 @@
+{
+	"required": true,
+	"package": "net.kinggregv.aicontrol.client.mixin",
+	"compatibilityLevel": "${java_level}",
+	"client": ["KeyMappingAccessor"],
+	"injectors": {"defaultRequire": 1}
+}
