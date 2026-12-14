@@ -116,6 +116,9 @@ public final class Bridge {
 			.build();
 		return HTTP.sendAsync(req, HttpResponse.BodyHandlers.ofString()).thenApply(resp -> {
 			if (resp.statusCode() / 100 != 2) {
+				// the Local AI app explains itself in {"error": "..."} (no model picked, Ollama not running...)
+				String why = errorText(resp.body());
+				if (why != null) throw new IllegalStateException(why);
 				throw new IllegalStateException("Local AI answered " + resp.statusCode() + ": " + shorten(resp.body()));
 			}
 			String text = resp.body();
@@ -123,6 +126,16 @@ public final class Bridge {
 			JsonElement e = JsonParser.parseString(text);
 			return e.isJsonObject() ? e.getAsJsonObject() : new JsonObject();
 		});
+	}
+
+	private static String errorText(String body) {
+		try {
+			JsonElement e = JsonParser.parseString(body);
+			if (e.isJsonObject() && e.getAsJsonObject().has("error")) return e.getAsJsonObject().get("error").getAsString();
+		} catch (RuntimeException ignored) {
+			// not JSON
+		}
+		return null;
 	}
 
 	private static String shorten(String s) {
