@@ -24,11 +24,21 @@ loom {
     }
 }
 
+repositories {
+    exclusiveContent {
+        forRepository { maven("https://api.modrinth.com/maven") { name = "Modrinth" } }
+        filter { includeGroup("maven.modrinth") }
+    }
+}
+
 dependencies {
     minecraft("com.mojang:minecraft:$mc")
     loomx.applyMojangMappings()
     modImplementation("net.fabricmc:fabric-loader:${sc.properties["deps.fabric_loader"]}")
     modImplementation("net.fabricmc.fabric-api:fabric-api:${sc.properties["deps.fabric_api"]}")
+    // optional: the settings button in Mod Menu's mod list (in game while testing)
+    modCompileOnly("maven.modrinth:modmenu:${sc.properties["deps.modmenu"]}")
+    modLocalRuntime("maven.modrinth:modmenu:${sc.properties["deps.modmenu"]}")
 }
 
 java {
