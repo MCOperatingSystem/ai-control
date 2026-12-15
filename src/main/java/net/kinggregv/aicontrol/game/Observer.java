@@ -64,7 +64,106 @@ public final class Observer {
 		if (inputs.contains(NodeType.IN_ENTITIES)) o.add("entities", entities(p));
 		if (inputs.contains(NodeType.IN_BLOCKS)) o.add("blocks", blocks(p));
 		if (inputs.contains(NodeType.IN_INVENTORY)) o.add("inventory", inventory(p));
+		o.addProperty("features_version", FEATURES_VERSION);
+		JsonArray f = new JsonArray();
+		for (float v : features(p)) f.add(Math.round(v * 1000) / 1000.0);
+		o.add("features", f);
 		return o;
+	}
+
+	public static final int FEATURES_VERSION = 1;
+	/** What each number in "features" is, in order (also in the README). */
+	public static final String[] FEATURE_NAMES = {
+		"health", "food", "armor", "air", "on_ground", "in_water", "in_lava", "on_fire",
+		"yaw_sin", "yaw_cos", "pitch", "vel_x", "vel_y", "vel_z", "daytime", "selected_slot", "holding_item", "holding_block",
+		"target_none", "target_block", "target_entity", "target_distance", "target_hostile",
+		"hostile_present", "hostile_dx", "hostile_dy", "hostile_dz", "hostile_distance",
+		"passive_present", "passive_dx", "passive_dy", "passive_dz", "passive_distance",
+		"solid_below", "solid_feet", "solid_head", "solid_front_feet", "solid_front_head", "solid_front_below",
+		"solid_left", "solid_right", "solid_behind", "liquid_front_below", "light_level",
+	};
+
+	/**
+	 * A fixed-length list of numbers, each roughly between -1 and 1, for models that start empty and learn only from
+	 * points: they can't read the JSON above. Positions are relative to where the player looks (x right, z ahead).
+	 */
+	public static float[] features(Player p) {
+		float[] f = new float[FEATURE_NAMES.length];
+		int i = 0;
+		Level level = p.level();
+		f[i++] = p.getHealth() / Math.max(1f, p.getMaxHealth());
+		f[i++] = p.getFoodData().getFoodLevel() / 20f;
+		f[i++] = p.getArmorValue() / 20f;
+		f[i++] = p.getAirSupply() / 300f;
+		f[i++] = p.onGround() ? 1 : 0;
+		f[i++] = p.isInWater() ? 1 : 0;
+		f[i++] = p.isInLava() ? 1 : 0;
+		f[i++] = p.isOnFire() ? 1 : 0;
+		double yaw = Math.toRadians(p.getYRot());
+		f[i++] = (float) Math.sin(yaw);
+		f[i++] = (float) Math.cos(yaw);
+		f[i++] = p.getXRot() / 90f;
+		Vec3 v = p.getDeltaMovement();
+		f[i++] = clamp1(v.x);
+		f[i++] = clamp1(v.y);
+		f[i++] = clamp1(v.z);
+		f[i++] = level.isBrightOutside() ? 1 : 0;
+		f[i++] = p.getInventory().getSelectedSlot() / 8f;
+		ItemStack held = p.getMainHandItem();
+		f[i++] = held.isEmpty() ? 0 : 1;
+		f[i++] = held.getItem() instanceof net.minecraft.world.item.BlockItem ? 1 : 0;
+
+		HitResult hit = crosshair(p);
+		boolean entity = hit instanceof EntityHitResult, block = !entity && hit.getType() == HitResult.Type.BLOCK;
+		f[i++] = !entity && !block ? 1 : 0;
+		f[i++] = block ? 1 : 0;
+		f[i++] = entity ? 1 : 0;
+		f[i++] = !entity && !block ? 1 : (float) (Math.sqrt(p.getEyePosition().distanceToSqr(hit.getLocation())) / REACH);
+		f[i++] = hit instanceof EntityHitResult eh && eh.getEntity() instanceof Enemy ? 1 : 0;
+
+		Entity hostile = null, passive = null;
+		for (Entity e : p.level().getEntities(p, p.getBoundingBox().inflate(ENTITY_RANGE), e -> e instanceof LivingEntity && e.isAlive() && !e.isSpectator())) {
+			if (e instanceof Enemy) {
+				if (hostile == null || p.distanceToSqr(e) < p.distanceToSqr(hostile)) hostile = e;
+			} else if (passive == null || p.distanceToSqr(e) < p.distanceToSqr(passive)) {
+				passive = e;
+			}
+		}
+		i = relative(f, i, p, hostile, yaw);
+		i = relative(f, i, p, passive, yaw);
+
+		BlockPos feet = p.blockPosition();
+		Direction d = p.getDirection();
+		BlockPos[] around = {feet.below(), feet, feet.above(), feet.relative(d), feet.relative(d).above(), feet.relative(d).below(),
+			feet.relative(d.getCounterClockWise()), feet.relative(d.getClockWise()), feet.relative(d.getOpposite())};
+		for (BlockPos b : around) f[i++] = level.getBlockState(b).canBeReplaced() ? 0 : 1;
+		f[i++] = level.getBlockState(feet.relative(d).below()).liquid() ? 1 : 0;
+		f[i++] = level.getMaxLocalRawBrightness(feet) / 15f;
+		return f;
+	}
+
+	/** present, dx, dy, dz, distance of an entity, turned so +z is where the player looks. */
+	private static int relative(float[] f, int i, Player p, Entity e, double yaw) {
+		if (e == null) {
+			f[i] = 0;
+			f[i + 1] = f[i + 2] = f[i + 3] = 0;
+			f[i + 4] = 1;
+			return i + 5;
+		}
+		double dx = e.getX() - p.getX(), dy = e.getY() - p.getY(), dz = e.getZ() - p.getZ();
+		// Minecraft looks toward (-sin yaw, cos yaw); right is (-cos yaw, -sin yaw)
+		double ahead = -Math.sin(yaw) * dx + Math.cos(yaw) * dz;
+		double right = -Math.cos(yaw) * dx - Math.sin(yaw) * dz;
+		f[i] = 1;
+		f[i + 1] = (float) (right / ENTITY_RANGE);
+		f[i + 2] = clamp1(dy / ENTITY_RANGE);
+		f[i + 3] = (float) (ahead / ENTITY_RANGE);
+		f[i + 4] = (float) Math.min(1, p.distanceTo(e) / ENTITY_RANGE);
+		return i + 5;
+	}
+
+	private static float clamp1(double v) {
+		return (float) Math.max(-1, Math.min(1, v));
 	}
 
 	static String id(BlockState s) {

@@ -38,6 +38,10 @@ line per step and per reward), so the training data stays even if Local AI misse
 Over `http://127.0.0.1:11450` (or the port in `~/.local/share/mcos-local-ai/bridge.json`):
 `GET /v1/status`, `POST /v1/session`, `/v1/act` (play modes), `/v1/observe` (watch mode), `/v1/reward`, `/v1/end`.
 
+Every observation also has `features`: a fixed list of 44 numbers (roughly -1 to 1) for models that start empty
+and learn only from points (`features_version` 1). In order: `health`, `food`, `armor`, `air`, `on_ground`, `in_water`, `in_lava`, `on_fire`, `yaw_sin`, `yaw_cos`, `pitch`, `vel_x`, `vel_y`, `vel_z`, `daytime`, `selected_slot`, `holding_item`, `holding_block`, `target_none`, `target_block`, `target_entity`, `target_distance`, `target_hostile`, `hostile_present`, `hostile_dx`, `hostile_dy`, `hostile_dz`, `hostile_distance`, `passive_present`, `passive_dx`, `passive_dy`, `passive_dz`, `passive_distance`, `solid_below`, `solid_feet`, `solid_head`, `solid_front_feet`, `solid_front_head`, `solid_front_below`, `solid_left`, `solid_right`, `solid_behind`, `liquid_front_below`, `light_level`. Mob positions are turned so x is to the right and
+z is ahead of where the player looks.
+
 ## Build
 
 `./gradlew build` (Java 25) builds a jar per Minecraft version in `versions/*/build/libs/`.
