@@ -58,6 +58,7 @@ public final class NodeEditorScreen extends Screen {
 	private float panX, panY;
 	private float zoom = 1f;
 	private boolean fitted;
+	private boolean resetArmed;
 	private Graph.Node dragNode;
 	private int dragDX, dragDY;
 	private Graph.Node wireFrom;
@@ -98,6 +99,20 @@ public final class NodeEditorScreen extends Screen {
 			refresh();
 		}).bounds(x + modeW + speedW + 8, 3, startW, 20).build());
 		addRenderableWidget(Button.builder(Component.literal("Done"), b -> onClose()).bounds(x + modeW + speedW + startW + 12, 3, doneW, 20).build());
+
+		addRenderableWidget(Button.builder(Component.literal("Reset nodes"), b -> {
+			// two clicks, so it can't happen by accident
+			if (!resetArmed) {
+				resetArmed = true;
+				b.setMessage(Component.literal("Sure? Click again"));
+				return;
+			}
+			resetArmed = false;
+			b.setMessage(Component.literal("Reset nodes"));
+			Config.graph = Graph.defaults();
+			Compat.setScreen(minecraft, new NodeEditorScreen(parent));
+			Config.save();
+		}).bounds(4, height - BOTTOM - 22, PALETTE_W - 9, 18).build());
 
 		EditBox goal = new EditBox(font, x + 30, 26, width - x - 34, 18, Component.literal("Goal"));
 		goal.setMaxLength(300);
@@ -254,7 +269,7 @@ public final class NodeEditorScreen extends Screen {
 	}
 
 	private Entry paletteAt(int x, int y) {
-		if (x >= PALETTE_W || y < TOP + 2 || y >= height - BOTTOM) return null;
+		if (x >= PALETTE_W || y < TOP + 2 || y >= height - BOTTOM - 24) return null;
 		int i = (y - TOP - 2 + paletteScroll) / ROW;
 		List<Entry> p = palette();
 		return i >= 0 && i < p.size() ? p.get(i) : null;
@@ -329,7 +344,7 @@ public final class NodeEditorScreen extends Screen {
 		d.fill(PALETTE_W - 1, 0, PALETTE_W, height, BORDER);
 		d.text(font, "AI Control", 6, 8, TEXT);
 		d.text(font, "Add nodes:", 6, TOP - 12, HINT);
-		d.clip(0, TOP, PALETTE_W - 1, height - BOTTOM);
+		d.clip(0, TOP, PALETTE_W - 1, height - BOTTOM - 24);
 		int y = TOP + 2 - paletteScroll;
 		Entry hover = paletteAt(mx, my);
 		for (Entry e : palette()) {
@@ -548,7 +563,7 @@ public final class NodeEditorScreen extends Screen {
 	@Override
 	public boolean mouseScrolled(double x, double y, double sx, double sy) {
 		if (x < PALETTE_W) {
-			int max = Math.max(0, palette().size() * ROW - (height - TOP - BOTTOM - 4));
+			int max = Math.max(0, palette().size() * ROW - (height - TOP - BOTTOM - 28));
 			paletteScroll = Math.max(0, Math.min(max, paletteScroll - (int) Math.signum(sy) * ROW * 2));
 			return true;
 		}

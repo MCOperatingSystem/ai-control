@@ -85,9 +85,13 @@ public final class BotDriver {
 		ServerPlayer you = server.getPlayerList().getPlayer(owner);
 		if (you == null) return;
 		ServerLevel level = (ServerLevel) you.level();
-		UUID id = UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8));
-		if (server.getPlayerList().getPlayer(id) != null) return; // someone with that name is already in
-		bot = new BotPlayer(level, new GameProfile(id, name));
+		// a free name: "AI", or "AI2", "AI3"... if someone with that name is already in
+		String free = name;
+		for (int i = 2; server.getPlayerList().getPlayerByName(free) != null && i < 100; i++) {
+			free = (name.length() > 14 ? name.substring(0, 14) : name) + i;
+		}
+		UUID id = UUID.nameUUIDFromBytes(("OfflinePlayer:" + free).getBytes(StandardCharsets.UTF_8));
+		bot = new BotPlayer(level, new GameProfile(id, free));
 		bot.setGameMode(GameType.SURVIVAL);
 		var look = you.getLookAngle();
 		bot.snapTo(you.getX() + look.x * 2, you.getY(), you.getZ() + look.z * 2, you.getYRot() + 180, 0);

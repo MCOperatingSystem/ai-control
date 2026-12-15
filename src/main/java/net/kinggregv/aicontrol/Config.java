@@ -64,6 +64,8 @@ public final class Config {
 	/** Ticks between two questions to the AI (20 = once a second). */
 	public static int stepTicks = 20;
 	public static String botName = "AI";
+	/** Whether the "press K / J" hint was shown once already. */
+	public static boolean hintShown;
 	public static Graph graph = Graph.defaults();
 
 	private Config() {}
@@ -79,6 +81,7 @@ public final class Config {
 			if (o.has("goal")) goal = o.get("goal").getAsString();
 			if (o.has("step_ticks")) stepTicks = Math.max(5, Math.min(200, o.get("step_ticks").getAsInt()));
 			if (o.has("bot_name")) botName = o.get("bot_name").getAsString();
+			if (o.has("hint_shown")) hintShown = o.get("hint_shown").getAsBoolean();
 			if (o.has("graph")) graph = Graph.fromJson(o.getAsJsonObject("graph"));
 		} catch (IOException | RuntimeException e) {
 			LOGGER.warn("Couldn't read {}, using defaults", FILE, e);
@@ -91,6 +94,7 @@ public final class Config {
 		o.addProperty("goal", goal);
 		o.addProperty("step_ticks", stepTicks);
 		o.addProperty("bot_name", botName);
+		o.addProperty("hint_shown", hintShown);
 		o.add("graph", graph.toJson());
 		try {
 			Files.writeString(FILE, GSON.toJson(o));

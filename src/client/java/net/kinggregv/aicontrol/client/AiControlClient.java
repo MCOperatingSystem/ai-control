@@ -75,6 +75,16 @@ public final class AiControlClient implements ClientModInitializer {
 				Compat.setScreen(mc, new NodeEditorScreen(Compat.screen(mc)));
 			}
 			tickClient(mc);
+			if (!Config.hintShown && mc.player != null && mc.level != null) {
+				Config.hintShown = true;
+				Config.save();
+				Component hint = Component.literal("AI Control: press K to set up the AI, J to start or stop it.");
+				//? if >=26.1 {
+				mc.player.sendSystemMessage(hint);
+				//?} else {
+				/*mc.player.displayClientMessage(hint, false);
+				*///?}
+			}
 		});
 
 		ServerTickEvents.END_SERVER_TICK.register(server -> {
@@ -150,7 +160,11 @@ public final class AiControlClient implements ClientModInitializer {
 			return;
 		}
 		if (Config.graph.outputs().isEmpty() && mode != Config.Mode.WATCH) {
-			say(mc, "Wire the Local AI node to at least one output first (press K).");
+			say(mc, "The AI has nothing it may do: press K and wire the Local AI node to at least one output.");
+			return;
+		}
+		if (Config.graph.rewards().isEmpty()) {
+			say(mc, "No point nodes are wired, so the AI can't learn: press K and wire some into Score.");
 			return;
 		}
 		inputs = Config.graph.inputs();
