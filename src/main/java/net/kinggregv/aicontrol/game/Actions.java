@@ -38,33 +38,66 @@ public final class Actions {
 		public int hotbar = -1;
 		public float turnYaw, turnPitch;
 		public float snapYaw = Float.NaN, snapPitch = Float.NaN;
+		public boolean snapPitchOnly;
 	}
 
 	private Actions() {}
 
-	/** Declarations for /v1/session: name, description and a JSON schema of the arguments. */
+	/** Ticks one walking action lasts, and degrees one turning action turns. */
+	public static final int MOVE_TICKS = 10;
+	public static final int TURN_DEGREES = 15;
+
+	/**
+	 * Declarations for /v1/session: simple choices without arguments, so a model that starts empty can learn
+	 * which one to pick. Only the outputs wired to the AI node are offered.
+	 */
 	public static JsonArray declare(Set<NodeType> outputs) {
 		JsonArray a = new JsonArray();
 		for (NodeType t : outputs) {
 			switch (t) {
-				case OUT_WALK -> a.add(decl("move", "Walk with W A S D. forward 1 = W, -1 = S; strafe 1 = D (right), -1 = A (left); for some ticks (20 ticks = 1 second).",
-					num("forward", -1, 1), num("strafe", -1, 1), num("ticks", 1, 60)));
+				case OUT_WALK -> {
+					a.add(decl("move_forward", "Hold W for half a second."));
+					a.add(decl("move_back", "Hold S for half a second."));
+					a.add(decl("strafe_left", "Hold A for half a second."));
+					a.add(decl("strafe_right", "Hold D for half a second."));
+				}
 				case OUT_JUMP -> a.add(decl("jump", "Jump once (space)."));
-				case OUT_SNEAK -> a.add(decl("sneak", "Turn sneaking (shift) on or off. Sneaking stops you falling off edges.", bool("on")));
-				case OUT_SPRINT -> a.add(decl("sprint", "Turn sprinting on or off. Only works while walking forward.", bool("on")));
-				case OUT_LOOK -> a.add(decl("look", "Move the mouse: turn by yaw degrees (positive = right) and pitch degrees (positive = down).",
-					num("yaw", -180, 180), num("pitch", -90, 90)));
-				case OUT_SNAP -> a.add(decl("snap_view", "Turn instantly to an exact angle. yaw: 0 = south, 90 = west, 180 = north, -90 = east. pitch: -90 = straight up, 0 = level, 90 = straight down.",
-					num("yaw", -180, 180), num("pitch", -90, 90)));
-				case OUT_ATTACK -> a.add(decl("attack", "Left click: hit what you look at. hold_ticks > 0 keeps the button down, which mines the block you look at.",
-					num("hold_ticks", 0, 200)));
-				case OUT_USE -> a.add(decl("use", "Right click: place the held block, use or eat the held item, open doors. hold_ticks > 0 keeps the button down (eating, drawing a bow).",
-					num("hold_ticks", 0, 200)));
-				case OUT_HOTBAR -> a.add(decl("hotbar", "Pick hotbar slot 1 to 9.", num("slot", 1, 9)));
+				case OUT_SNEAK -> {
+					a.add(decl("sneak_on", "Start sneaking (shift): slower, but you don't fall off edges."));
+					a.add(decl("sneak_off", "Stop sneaking."));
+				}
+				case OUT_SPRINT -> {
+					a.add(decl("sprint_on", "Start sprinting (only while walking forward)."));
+					a.add(decl("sprint_off", "Stop sprinting."));
+				}
+				case OUT_LOOK -> {
+					a.add(decl("look_left", "Turn left " + TURN_DEGREES + " degrees."));
+					a.add(decl("look_right", "Turn right " + TURN_DEGREES + " degrees."));
+					a.add(decl("look_up", "Look up " + TURN_DEGREES + " degrees."));
+					a.add(decl("look_down", "Look down " + TURN_DEGREES + " degrees."));
+				}
+				case OUT_SNAP -> {
+					a.add(decl("face_north", "Turn instantly to face north, looking level."));
+					a.add(decl("face_east", "Turn instantly to face east, looking level."));
+					a.add(decl("face_south", "Turn instantly to face south, looking level."));
+					a.add(decl("face_west", "Turn instantly to face west, looking level."));
+					a.add(decl("face_down", "Look straight down at your feet."));
+				}
+				case OUT_ATTACK -> {
+					a.add(decl("attack", "Left click once: hit what you look at."));
+					a.add(decl("mine", "Hold left click for one second: mines the block you look at."));
+				}
+				case OUT_USE -> {
+					a.add(decl("use", "Right click once: place the held block, use the held item, open doors."));
+					a.add(decl("use_hold", "Hold right click for 1.6 seconds: eat or drink, draw a bow."));
+				}
+				case OUT_HOTBAR -> {
+					for (int i = 1; i <= 9; i++) a.add(decl("hotbar_" + i, "Pick hotbar slot " + i + "."));
+				}
 				default -> { }
 			}
 		}
-		a.add(decl("wait", "Do nothing for some ticks.", num("ticks", 1, 100)));
+		a.add(decl("stop", "Do nothing for half a second."));
 		return a;
 	}
 
@@ -136,6 +169,50 @@ public final class Actions {
 		}
 
 		private static Step parse(String name, JsonObject args, Set<NodeType> allowed) {
+			if (name.startsWith("hotbar_") && allowed.contains(NodeType.OUT_HOTBAR)) {
+				try {
+					int slot = Integer.parseInt(name.substring(7));
+					return slot >= 1 && slot <= 9 ? new Step("hotbar", slot, 0, 0) : null;
+				} catch (NumberFormatException e) {
+					return null;
+				}
+			}
+			NodeType need = switch (name) {
+				case "move_forward", "move_back", "strafe_left", "strafe_right" -> NodeType.OUT_WALK;
+				case "sneak_on", "sneak_off" -> NodeType.OUT_SNEAK;
+				case "sprint_on", "sprint_off" -> NodeType.OUT_SPRINT;
+				case "look_left", "look_right", "look_up", "look_down" -> NodeType.OUT_LOOK;
+				case "face_north", "face_east", "face_south", "face_west", "face_down" -> NodeType.OUT_SNAP;
+				case "mine" -> NodeType.OUT_ATTACK;
+				case "use_hold" -> NodeType.OUT_USE;
+				case "stop" -> null;
+				default -> NodeType.AI; // not a simple choice: the older actions with arguments below
+			};
+			if (need != NodeType.AI) {
+				if (need != null && !allowed.contains(need)) return null;
+				return switch (name) {
+					case "move_forward" -> new Step("move", 1, 0, MOVE_TICKS);
+					case "move_back" -> new Step("move", -1, 0, MOVE_TICKS);
+					case "strafe_left" -> new Step("move", 0, -1, MOVE_TICKS);
+					case "strafe_right" -> new Step("move", 0, 1, MOVE_TICKS);
+					case "sneak_on" -> new Step("sneak", 1, 0, 0);
+					case "sneak_off" -> new Step("sneak", 0, 0, 0);
+					case "sprint_on" -> new Step("sprint", 1, 0, 0);
+					case "sprint_off" -> new Step("sprint", 0, 0, 0);
+					case "look_left" -> new Step("look", -TURN_DEGREES, 0, 0);
+					case "look_right" -> new Step("look", TURN_DEGREES, 0, 0);
+					case "look_up" -> new Step("look", 0, -TURN_DEGREES, 0);
+					case "look_down" -> new Step("look", 0, TURN_DEGREES, 0);
+					case "face_north" -> new Step("snap_view", 180, 0, 0);
+					case "face_east" -> new Step("snap_view", -90, 0, 0);
+					case "face_south" -> new Step("snap_view", 0, 0, 0);
+					case "face_west" -> new Step("snap_view", 90, 0, 0);
+					case "face_down" -> new Step("snap_view", Float.NaN, 90, 0);
+					case "mine" -> new Step("attack", 0, 0, 20);
+					case "use_hold" -> new Step("use", 0, 0, 32);
+					default -> new Step("wait", 0, 0, MOVE_TICKS); // stop
+				};
+			}
 			return switch (name) {
 				case "move" -> allowed.contains(NodeType.OUT_WALK)
 					? new Step(name, clamp(f(args, "forward", 0), -1, 1), clamp(f(args, "strafe", 0), -1, 1), (int) clamp(f(args, "ticks", 10), 1, 60)) : null;
@@ -169,8 +246,9 @@ public final class Actions {
 						pitchLeft += s.b();
 					}
 					case "snap_view" -> {
-						c.snapYaw = s.a();
+						c.snapYaw = s.a(); // NaN: keep the direction, only set the pitch
 						c.snapPitch = s.b();
+						c.snapPitchOnly = Float.isNaN(s.a());
 						yawLeft = pitchLeft = 0;
 					}
 					case "hotbar" -> c.hotbar = (int) s.a() - 1;

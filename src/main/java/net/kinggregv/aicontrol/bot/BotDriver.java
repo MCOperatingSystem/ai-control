@@ -114,7 +114,9 @@ public final class BotDriver {
 		bot.setJumping(c.jump);
 
 		float yaw = bot.getYRot(), pitch = bot.getXRot();
-		if (!Float.isNaN(c.snapYaw)) {
+		if (c.snapPitchOnly) {
+			pitch = c.snapPitch;
+		} else if (!Float.isNaN(c.snapYaw)) {
 			yaw = c.snapYaw;
 			pitch = c.snapPitch;
 		}

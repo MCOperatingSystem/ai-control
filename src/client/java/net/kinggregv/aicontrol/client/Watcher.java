@@ -60,17 +60,17 @@ final class Watcher {
 		}
 		jump = j;
 		boolean sn = p.isShiftKeyDown();
-		if (sn != sneak) out.add(Actions.action("sneak", "on", sn));
+		if (sn != sneak) out.add(Actions.action(sn ? "sneak_on" : "sneak_off"));
 		sneak = sn;
 		boolean sp = p.isSprinting();
-		if (sp != sprint) out.add(Actions.action("sprint", "on", sp));
+		if (sp != sprint) out.add(Actions.action(sp ? "sprint_on" : "sprint_off"));
 		sprint = sp;
 
 		boolean a = o.keyAttack.isDown();
 		if (a) attackTicks++;
 		if (!a && attack) {
 			flushLook();
-			out.add(Actions.action("attack", "hold_ticks", attackTicks <= 3 ? 0 : attackTicks));
+			out.add(Actions.action(attackTicks <= 3 ? "attack" : "mine"));
 			attackTicks = 0;
 		}
 		attack = a;
@@ -78,30 +78,36 @@ final class Watcher {
 		if (u) useTicks++;
 		if (!u && use) {
 			flushLook();
-			out.add(Actions.action("use", "hold_ticks", useTicks <= 3 ? 0 : useTicks));
+			out.add(Actions.action(useTicks <= 3 ? "use" : "use_hold"));
 			useTicks = 0;
 		}
 		use = u;
 
 		int sel = p.getInventory().getSelectedSlot();
-		if (slot >= 0 && sel != slot) out.add(Actions.action("hotbar", "slot", sel + 1));
+		if (slot >= 0 && sel != slot) out.add(Actions.action("hotbar_" + (sel + 1)));
 		slot = sel;
 	}
 
+	/** Mouse turns, as the same 15 degree steps the AI uses. */
 	private void flushLook() {
-		if (Math.abs(yaw) >= 2 || Math.abs(pitch) >= 2) {
-			out.add(Actions.action("look", "yaw", Math.round(yaw), "pitch", Math.round(pitch)));
-		}
+		repeat(yaw > 0 ? "look_right" : "look_left", Math.round(Math.abs(yaw) / Actions.TURN_DEGREES), 12);
+		repeat(pitch > 0 ? "look_down" : "look_up", Math.round(Math.abs(pitch) / Actions.TURN_DEGREES), 6);
 		yaw = pitch = 0;
 	}
 
+	/** Walking, as the same half-second steps the AI uses. */
 	private void flushMove() {
 		flushLook();
 		if (moveTicks > 0) {
-			if (fwd == 0 && str == 0) out.add(Actions.action("wait", "ticks", moveTicks));
-			else out.add(Actions.action("move", "forward", fwd, "strafe", str, "ticks", Math.min(60, moveTicks)));
+			int steps = Math.max(1, Math.round(moveTicks / (float) Actions.MOVE_TICKS));
+			String name = fwd > 0 ? "move_forward" : fwd < 0 ? "move_back" : str < 0 ? "strafe_left" : str > 0 ? "strafe_right" : "stop";
+			repeat(name, steps, 6);
 		}
 		moveTicks = 0;
+	}
+
+	private void repeat(String name, int times, int max) {
+		for (int i = 0; i < Math.min(times, max); i++) out.add(Actions.action(name));
 	}
 
 	/** What you did since the last call. */

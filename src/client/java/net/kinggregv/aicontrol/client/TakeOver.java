@@ -46,7 +46,9 @@ final class TakeOver {
 		if (c.hotbar >= 0 && c.hotbar < 9) click(o.keyHotbarSlots[c.hotbar]);
 
 		float yaw = p.getYRot(), pitch = p.getXRot();
-		if (!Float.isNaN(c.snapYaw)) {
+		if (c.snapPitchOnly) {
+			pitch = c.snapPitch;
+		} else if (!Float.isNaN(c.snapYaw)) {
 			// shortest turn to the asked angle, so the view doesn't spin round
 			yaw += Mth.wrapDegrees(c.snapYaw - yaw);
 			pitch = c.snapPitch;
