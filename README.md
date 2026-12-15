@@ -8,7 +8,7 @@ download at: https://github.com/MCOperatingSystem/ai-control/releases (on MC OS,
 ## Use it
 
 1. Install and open Local AI, and pick a model made for playing Minecraft.
-2. In game, press **K** (or type `/aicontrol`) to open the node editor and pick a mode:
+2. In game, press **K** (or type `/aicontrol`, or use the settings button in Mod Menu) to open the node editor and pick a mode:
    - **Take over me**: the AI presses your keys and moves your mouse.
    - **Own bot player**: the AI plays as its own player next to you (singleplayer or a world you opened to LAN).
    - **Watch & learn**: you play; the AI watches what you do and learns from the points it would have earned.
