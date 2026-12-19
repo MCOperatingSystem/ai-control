@@ -27,6 +27,7 @@ import net.kinggregv.aicontrol.game.Observer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -97,6 +98,12 @@ public final class BotDriver {
 		bot.snapTo(you.getX() + look.x * 2, you.getY(), you.getZ() + look.z * 2, you.getYRot() + 180, 0);
 		server.getPlayerList().broadcastAll(ClientboundPlayerInfoUpdatePacket.createPlayerInitializing(List.of(bot)));
 		level.addNewPlayer(bot);
+	}
+
+	/** Says a line in chat as the bot (server thread). */
+	public void chat(String line) {
+		if (bot == null) return;
+		server.getPlayerList().broadcastSystemMessage(Component.literal("<" + bot.getName().getString() + "> " + line), false);
 	}
 
 	public void remove() {

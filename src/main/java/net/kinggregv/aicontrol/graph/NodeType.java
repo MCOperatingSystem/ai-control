@@ -27,6 +27,7 @@ public enum NodeType {
 	IN_INVENTORY(Kind.INPUT, "inventory", "Inventory", "Hotbar, held item, armor and what's in the inventory"),
 	IN_SCREEN(Kind.INPUT, "screen", "Screen", "A small picture of the game screen, for models that can see images"),
 	IN_SOUND(Kind.INPUT, "sounds", "Sounds", "Sounds heard recently and where they came from"),
+	IN_CHAT(Kind.INPUT, "chat", "Chat", "Chat messages since the last step (Local AI's leader reads them)"),
 
 	// The AI itself (exactly one)
 	AI(Kind.AI, "ai", "Local AI", "The model picked in the Local AI app"),
@@ -41,6 +42,7 @@ public enum NodeType {
 	OUT_ATTACK(Kind.OUTPUT, "attack", "Mouse: left click", "Hit, or hold to mine"),
 	OUT_USE(Kind.OUTPUT, "use", "Mouse: right click", "Place, use, eat, open; hold to keep using"),
 	OUT_HOTBAR(Kind.OUTPUT, "hotbar", "Key: hotbar 1-9", "Pick a hotbar slot"),
+	OUT_CHAT(Kind.OUTPUT, "chat", "Chat: talk", "Lets Local AI's leader write in chat, like a normal player"),
 
 	// Points
 	EV_HIT(Kind.REWARD, "hit_entity", "Hit a mob", 1),

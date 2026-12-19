@@ -185,10 +185,10 @@ public final class Graph {
 	public static Graph defaults() {
 		Graph g = new Graph();
 		Node ai = g.add(NodeType.AI, 0, 0);
-		NodeType[] ins = {NodeType.IN_PLAYER, NodeType.IN_LOOKING, NodeType.IN_ENTITIES, NodeType.IN_BLOCKS, NodeType.IN_INVENTORY};
-		for (int i = 0; i < ins.length; i++) g.connect(g.add(ins[i], -190, -110 + i * 34), ai);
+		NodeType[] ins = {NodeType.IN_PLAYER, NodeType.IN_LOOKING, NodeType.IN_ENTITIES, NodeType.IN_BLOCKS, NodeType.IN_INVENTORY, NodeType.IN_CHAT};
+		for (int i = 0; i < ins.length; i++) g.connect(g.add(ins[i], -190, -150 + i * 34), ai);
 		NodeType[] outs = {NodeType.OUT_WALK, NodeType.OUT_JUMP, NodeType.OUT_SNEAK, NodeType.OUT_SPRINT, NodeType.OUT_LOOK,
-			NodeType.OUT_ATTACK, NodeType.OUT_USE, NodeType.OUT_HOTBAR};
+			NodeType.OUT_ATTACK, NodeType.OUT_USE, NodeType.OUT_HOTBAR, NodeType.OUT_CHAT};
 		for (int i = 0; i < outs.length; i++) g.connect(ai, g.add(outs[i], 140, -130 + i * 30));
 		NodeType[] evs = {NodeType.EV_HIT, NodeType.EV_KILL, NodeType.EV_DAMAGE, NodeType.EV_DIE, NodeType.EV_BREAK, NodeType.EV_PLACE};
 		for (int i = 0; i < evs.length; i++) g.connect(g.add(evs[i], -330 + (i % 2) * 140, 70 + (i / 2) * 40), ai);
