@@ -59,6 +59,7 @@ public final class Agent {
 	private volatile String problem = "";
 	private volatile String model = "";
 	private volatile String thought = "";
+	private volatile String skill = "";
 	private volatile boolean waiting;
 	private volatile double score;
 	private int sinceStep;
@@ -72,6 +73,8 @@ public final class Agent {
 	public Supplier<JsonObject> extras;
 	/** Watch mode: what the human did since the last call. */
 	public Supplier<JsonArray> humanActions;
+	/** Writes a line in the game chat as the AI (called from any thread), or null when it can't. */
+	public Consumer<String> talk;
 
 	public Agent(Config.Mode mode, Graph graph, Consumer<String> say) {
 		this.mode = mode;
@@ -102,6 +105,11 @@ public final class Agent {
 		return thought;
 	}
 
+	/** The Local AI bot playing now ("fight", "farm"...), or "" before Local AI said. */
+	public String skill() {
+		return skill;
+	}
+
 	public double score() {
 		return score;
 	}
@@ -125,6 +133,7 @@ public final class Agent {
 			body.addProperty("mode", mode == Config.Mode.WATCH ? "watch" : "play");
 			body.addProperty("goal", goalText());
 			body.add("actions", Actions.declare(outputs));
+			body.addProperty("chat", canTalk());
 			return bridge.post("/v1/session", body, Duration.ofSeconds(15));
 		}).whenComplete((resp, err) -> {
 			if (state == State.STOPPED) return;
@@ -157,6 +166,10 @@ public final class Agent {
 			b.append('.');
 		}
 		return b.toString();
+	}
+
+	private boolean canTalk() {
+		return mode != Config.Mode.WATCH && outputs.contains(NodeType.OUT_CHAT);
 	}
 
 	private void fail(String why) {
@@ -198,6 +211,7 @@ public final class Agent {
 
 	private JsonObject observe(Player p) {
 		JsonObject o = Observer.observe(p, inputs);
+		if (inputs.contains(NodeType.IN_CHAT)) o.add("chat", ChatFeed.take());
 		if (extras != null) {
 			JsonObject e = extras.get();
 			if (e != null) e.entrySet().forEach(en -> o.add(en.getKey(), en.getValue()));
@@ -228,7 +242,14 @@ public final class Agent {
 				return;
 			}
 			JsonArray actions = resp.has("actions") && resp.get("actions").isJsonArray() ? resp.getAsJsonArray("actions") : new JsonArray();
-			thought = resp.has("thought") && resp.get("thought").isJsonPrimitive() ? resp.get("thought").getAsString() : "";
+			thought = text(resp, "thought");
+			String now = text(resp, "skill");
+			if (!now.isBlank() && !now.equals(skill)) {
+				if (!skill.isBlank()) say.accept("AI: " + now.replace('/', ' ').replace('_', ' ') + " bot now");
+				skill = now;
+			}
+			String line = cleanChat(text(resp, "say"));
+			if (!line.isEmpty() && canTalk() && talk != null) talk.accept(line);
 			runner.replace(actions, outputs);
 			JsonObject step = new JsonObject();
 			step.addProperty("step", steps);
@@ -238,6 +259,17 @@ public final class Agent {
 			step.addProperty("thought", thought);
 			log.write("step", step);
 		});
+	}
+
+	private static String text(JsonObject o, String key) {
+		return o.has(key) && o.get(key).isJsonPrimitive() ? o.get(key).getAsString() : "";
+	}
+
+	/** A chat line the AI may send: plain text, never a command, at most 200 characters. */
+	public static String cleanChat(String s) {
+		s = s.replaceAll("[\\p{Cntrl}\u00a7]", " ").replaceAll("\\s+", " ").trim();
+		while (s.startsWith("/")) s = s.substring(1).trim();
+		return s.length() > 200 ? s.substring(0, 200) : s;
 	}
 
 	private void sendWatch(JsonArray actions) {

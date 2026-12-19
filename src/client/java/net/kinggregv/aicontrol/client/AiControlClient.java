@@ -31,6 +31,7 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.event.client.player.ClientPlayerBlockBreakEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 //? if >=26.1 {
@@ -40,6 +41,7 @@ import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 *///?}
 import net.kinggregv.aicontrol.Agent;
 import net.kinggregv.aicontrol.Config;
+import net.kinggregv.aicontrol.ChatFeed;
 import net.kinggregv.aicontrol.bot.BotDriver;
 import net.kinggregv.aicontrol.client.gui.NodeEditorScreen;
 import net.kinggregv.aicontrol.graph.NodeType;
@@ -118,6 +120,14 @@ public final class AiControlClient implements ClientModInitializer {
 			}
 		});
 
+		// chat for Local AI's leader (only while the AI runs)
+		ClientReceiveMessageEvents.CHAT.register((message, signed, sender, params, time) -> {
+			if (agent != null) ChatFeed.add(message.getString());
+		});
+		ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
+			if (agent != null && !overlay) ChatFeed.add(message.getString());
+		});
+
 		ClientCommandRegistrationCallback.EVENT.register((dispatcher, buildContext) -> dispatcher.register(
 			literal("aicontrol").executes(ctx -> {
 				openEditor = true;
@@ -159,7 +169,7 @@ public final class AiControlClient implements ClientModInitializer {
 			say(mc, "A bot player needs a world you host (singleplayer or Open to LAN).");
 			return;
 		}
-		if (Config.graph.outputs().isEmpty() && mode != Config.Mode.WATCH) {
+		if (Config.graph.outputs().stream().allMatch(t -> t == NodeType.OUT_CHAT) && mode != Config.Mode.WATCH) {
 			say(mc, "The AI has nothing it may do: press K and wire the Local AI node to at least one output.");
 			return;
 		}
@@ -177,9 +187,16 @@ public final class AiControlClient implements ClientModInitializer {
 			WATCHER.take(); // start from a clean slate
 			a.humanActions = WATCHER::take;
 		}
+		ChatFeed.take(); // only what's said from now on
+		if (mode == Config.Mode.TAKE_OVER) {
+			a.talk = line -> mc.execute(() -> {
+				if (mc.player != null && agent == a) mc.player.connection.sendChat(line);
+			});
+		}
 		agent = a;
 		if (mode == Config.Mode.BOT) {
 			BotDriver driver = new BotDriver(server, mc.player.getUUID(), Config.botName, a);
+			a.talk = line -> server.execute(() -> driver.chat(line));
 			server.execute(() -> bot = driver);
 		}
 		say(mc, "Connecting to Local AI…");
