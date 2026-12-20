@@ -22,7 +22,6 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
-import net.kinggregv.aicontrol.graph.NodeType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -30,13 +29,14 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Notices game events for one player and turns them into reward events. Things the player does
+ * Notices game events for one player (hit a mob, got hurt, broke a block...). Local AI decides what each is
+ * worth in points. Things the player does
  * (hit, break, place) are reported by whoever controls the player; the rest is noticed by comparing
  * the player from one tick to the next, so it works the same for your own player and for the bot.
  */
-public final class RewardTracker {
+public final class Events {
 	public interface Sink {
-		void reward(NodeType event, String detail);
+		void event(String key, String detail);
 	}
 
 	private final Sink sink;
@@ -55,18 +55,18 @@ public final class RewardTracker {
 	private final Map<BlockPos, Long> placing = new LinkedHashMap<>();
 	private long tick;
 
-	public RewardTracker(Sink sink) {
+	public Events(Sink sink) {
 		this.sink = sink;
 	}
 
 	public void onAttack(Entity target) {
 		if (!(target instanceof LivingEntity) || !target.isAlive()) return;
 		hit.put(target, tick);
-		sink.reward(NodeType.EV_HIT, Observer.id(target));
+		sink.event("hit_entity", Observer.id(target));
 	}
 
 	public void onBreak(String blockId) {
-		sink.reward(NodeType.EV_BREAK, blockId);
+		sink.event("break_block", blockId);
 	}
 
 	/** A right click on a block with something in hand: a block may get placed at {@code where}. */
@@ -85,7 +85,7 @@ public final class RewardTracker {
 		if (p.isDeadOrDying() || p.getHealth() <= 0) {
 			if (!dead) {
 				dead = true;
-				sink.reward(NodeType.EV_DIE, "");
+				sink.event("die", "");
 			}
 			return;
 		}
@@ -97,31 +97,31 @@ public final class RewardTracker {
 		}
 
 		float h = p.getHealth();
-		if (h < health - 0.01f) sink.reward(NodeType.EV_DAMAGE, Observer.round(health - h) + " health");
-		else if (h > health + 0.01f) sink.reward(NodeType.EV_HEAL, "");
+		if (h < health - 0.01f) sink.event("take_damage", Observer.round(health - h) + " health");
+		else if (h > health + 0.01f) sink.event("heal", "");
 		health = h;
 
 		int f = p.getFoodData().getFoodLevel();
-		if (f > food) sink.reward(NodeType.EV_EAT, "");
+		if (f > food) sink.event("eat", "");
 		food = f;
 
-		if (p.totalExperience > xp) sink.reward(NodeType.EV_XP, (p.totalExperience - xp) + " xp");
+		if (p.totalExperience > xp) sink.event("gain_xp", (p.totalExperience - xp) + " xp");
 		xp = p.totalExperience;
 
 		int n = Observer.itemCount(p);
-		if (n > items) sink.reward(NodeType.EV_PICKUP, (n - items) + " items");
+		if (n > items) sink.event("pick_up_item", (n - items) + " items");
 		items = n;
 
-		if (chunks.add(chunk(p))) sink.reward(NodeType.EV_EXPLORE, "");
+		if (chunks.add(chunk(p))) sink.event("explore_chunk", "");
 
-		if (++aliveTicks % 1200 == 0) sink.reward(NodeType.EV_SURVIVE, (aliveTicks / 1200) + " min");
+		if (++aliveTicks % 1200 == 0) sink.event("survive_minute", (aliveTicks / 1200) + " min");
 
 		if (stillFrom == null || p.position().distanceToSqr(stillFrom) > 1.0) {
 			stillFrom = p.position();
 			stillTicks = 0;
 		} else if (++stillTicks >= 200) {
 			stillTicks = 0;
-			sink.reward(NodeType.EV_IDLE, "");
+			sink.event("stand_still", "");
 		}
 
 		for (Iterator<Map.Entry<Entity, Long>> it = hit.entrySet().iterator(); it.hasNext(); ) {
@@ -129,7 +129,7 @@ public final class RewardTracker {
 			Entity target = e.getKey();
 			boolean dying = target instanceof LivingEntity le && (le.isDeadOrDying() || le.deathTime > 0);
 			if (dying) {
-				sink.reward(NodeType.EV_KILL, Observer.id(target));
+				sink.event("kill_entity", Observer.id(target));
 				it.remove();
 			} else if (target.isRemoved() || tick - e.getValue() > 200) {
 				it.remove();
@@ -140,7 +140,7 @@ public final class RewardTracker {
 			var e = it.next();
 			var state = p.level().getBlockState(e.getKey());
 			if (!state.canBeReplaced()) {
-				sink.reward(NodeType.EV_PLACE, Observer.id(state));
+				sink.event("place_block", Observer.id(state));
 				it.remove();
 			} else if (tick - e.getValue() > 10) {
 				it.remove();

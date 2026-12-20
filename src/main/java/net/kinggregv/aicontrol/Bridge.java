@@ -128,6 +128,18 @@ public final class Bridge {
 		});
 	}
 
+	/** A short, plain reason for a failed call. */
+	public static String message(Throwable t) {
+		if (t == null) return "Local AI didn't answer.";
+		while (t.getCause() != null && (t.getMessage() == null || t instanceof java.util.concurrent.CompletionException)) t = t.getCause();
+		if (t instanceof java.net.ConnectException || t instanceof java.net.http.HttpConnectTimeoutException) {
+			return "Local AI isn't running. Open Local AI (Minecraft AI) first.";
+		}
+		if (t instanceof java.net.http.HttpTimeoutException) return "Local AI didn't answer in time.";
+		String m = t.getMessage();
+		return m == null || m.isBlank() ? t.getClass().getSimpleName() : m;
+	}
+
 	private static String errorText(String body) {
 		try {
 			JsonElement e = JsonParser.parseString(body);

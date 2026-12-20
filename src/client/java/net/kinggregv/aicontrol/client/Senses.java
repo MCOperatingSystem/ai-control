@@ -24,12 +24,11 @@ import java.io.ByteArrayOutputStream;
 import java.util.ArrayDeque;
 import java.util.Base64;
 import java.util.Deque;
-import java.util.Set;
+import java.util.Collection;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import javax.imageio.ImageIO;
 import net.kinggregv.aicontrol.Config;
-import net.kinggregv.aicontrol.graph.NodeType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.player.LocalPlayer;
@@ -52,8 +51,9 @@ final class Senses implements SoundEventListener {
 	private boolean listening;
 	private int ticks;
 
-	void start(Minecraft mc, Set<NodeType> inputs) {
-		if (inputs.contains(NodeType.IN_SOUND) && !listening) {
+	/** Starts listening to sounds (kept short: only the last 16). */
+	void start(Minecraft mc) {
+		if (!listening) {
 			mc.getSoundManager().addListener(this);
 			listening = true;
 		}
@@ -69,9 +69,9 @@ final class Senses implements SoundEventListener {
 	}
 
 	/** Takes a new screen picture now and then (a little more often than the AI is asked). */
-	void tick(Minecraft mc, Set<NodeType> inputs) {
-		if (!inputs.contains(NodeType.IN_SCREEN) || capturing) return;
-		if (ticks++ % Math.max(5, Config.stepTicks / 2) != 0) return;
+	void tick(Minecraft mc, Collection<String> want) {
+		if (!want.contains("screen") || capturing) return;
+		if (ticks++ % 5 != 0) return;
 		capturing = true;
 		try {
 			Screenshot.takeScreenshot(Compat.mainTarget(mc), image -> {
@@ -133,9 +133,9 @@ final class Senses implements SoundEventListener {
 	}
 
 	/** The parts of the observation only the client knows. */
-	JsonObject extras(Set<NodeType> inputs) {
+	JsonObject extras(Collection<String> want) {
 		JsonObject o = new JsonObject();
-		if (inputs.contains(NodeType.IN_SOUND)) {
+		if (want.contains("sounds")) {
 			JsonArray a = new JsonArray();
 			synchronized (sounds) {
 				sounds.forEach(a::add);
@@ -144,7 +144,7 @@ final class Senses implements SoundEventListener {
 			o.add("sounds", a);
 		}
 		String png = screenPng;
-		if (inputs.contains(NodeType.IN_SCREEN) && png != null) {
+		if (want.contains("screen") && png != null) {
 			JsonObject s = new JsonObject();
 			s.addProperty("format", "png");
 			s.addProperty("base64", png);

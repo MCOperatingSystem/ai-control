@@ -3,7 +3,7 @@
 	"id": "aicontrol",
 	"version": "${version}",
 	"name": "AI Control",
-	"description": "Lets the Local AI app on your PC play Minecraft: take over your player, play as its own bot next to you, or watch you play and learn. Rewards come from simple rules you set in a node editor.",
+	"description": "The link between Minecraft and the Local AI app on your PC: sends what happens in the game and your keys and mouse, and presses the keys Local AI sends. The AI (take over you, its own bot, or watch and learn) is set up in Local AI's Minecraft AI page.",
 	"authors": ["Kinggregv2"],
 	"contact": {
 		"sources": "https://github.com/MCOperatingSystem/ai-control"
