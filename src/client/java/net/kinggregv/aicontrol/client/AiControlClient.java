@@ -24,7 +24,6 @@ import static net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal;
 *///?}
 
 import com.mojang.blaze3d.platform.InputConstants;
-import java.util.Set;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -39,27 +38,23 @@ import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 //?} else {
 /*import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 *///?}
-import net.kinggregv.aicontrol.Agent;
-import net.kinggregv.aicontrol.Config;
 import net.kinggregv.aicontrol.ChatFeed;
+import net.kinggregv.aicontrol.Config;
 import net.kinggregv.aicontrol.bot.BotDriver;
-import net.kinggregv.aicontrol.client.gui.NodeEditorScreen;
-import net.kinggregv.aicontrol.graph.NodeType;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.InteractionResult;
 
+/**
+ * AI Control is only a link to the Local AI app: it sends what happens in the game and your keys and mouse, and
+ * presses the keys Local AI sends. The AI itself (what it sees, which keys it may press, points, modes) is set up in
+ * Local AI's Minecraft AI page. J starts and stops it, K opens Local AI.
+ */
 public final class AiControlClient implements ClientModInitializer {
-	private static Agent agent;
-	private static volatile BotDriver bot;
-	private static Set<NodeType> inputs = Set.of();
-	private static final TakeOver TAKE_OVER = new TakeOver();
-	private static final Watcher WATCHER = new Watcher();
-	private static final Senses SENSES = new Senses();
-	private static boolean openEditor;
+	private static final Link LINK = new Link();
+	private static volatile BotDriver serverBot;
 
 	@Override
 	public void onInitializeClient() {
@@ -67,20 +62,16 @@ public final class AiControlClient implements ClientModInitializer {
 
 		KeyMapping.Category category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("aicontrol", "main"));
 		KeyMapping toggle = register(new KeyMapping("key.aicontrol.toggle", InputConstants.KEY_J, category));
-		KeyMapping editor = register(new KeyMapping("key.aicontrol.editor", InputConstants.KEY_K, category));
+		KeyMapping open = register(new KeyMapping("key.aicontrol.open", InputConstants.KEY_K, category));
 
 		ClientTickEvents.START_CLIENT_TICK.register(mc -> {
-			while (toggle.consumeClick()) toggle(mc);
-			while (editor.consumeClick()) openEditor = true;
-			if (openEditor && mc.player != null) {
-				openEditor = false;
-				Compat.setScreen(mc, new NodeEditorScreen(Compat.screen(mc)));
-			}
-			tickClient(mc);
+			while (toggle.consumeClick()) LINK.toggle(mc);
+			while (open.consumeClick()) say(mc, LocalAi.open());
+			LINK.tick(mc);
 			if (!Config.hintShown && mc.player != null && mc.level != null) {
 				Config.hintShown = true;
 				Config.save();
-				Component hint = Component.literal("AI Control: press K to set up the AI, J to start or stop it.");
+				Component hint = Component.literal("AI Control: set up the AI in the Local AI app (Minecraft AI, or press K). J starts and stops it.");
 				//? if >=26.1 {
 				mc.player.sendSystemMessage(hint);
 				//?} else {
@@ -90,53 +81,47 @@ public final class AiControlClient implements ClientModInitializer {
 		});
 
 		ServerTickEvents.END_SERVER_TICK.register(server -> {
-			BotDriver b = bot;
+			BotDriver b = serverBot;
 			if (b != null) b.tick();
 		});
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
-			BotDriver b = bot;
+			BotDriver b = serverBot;
 			if (b != null) b.remove();
-			bot = null;
+			serverBot = null;
 		});
 
-		// things your own player does, for the rewards (take over and watch modes)
+		// things your own player does, reported as events (Local AI decides the points)
 		AttackEntityCallback.EVENT.register((player, level, hand, entity, hit) -> {
-			if (level.isClientSide() && agent != null && agent.mode != Config.Mode.BOT && player == Minecraft.getInstance().player) {
-				agent.tracker.onAttack(entity);
-			}
+			if (level.isClientSide() && player == Minecraft.getInstance().player) LINK.tracker().onAttack(entity);
 			return InteractionResult.PASS;
 		});
 		UseBlockCallback.EVENT.register((player, level, hand, hit) -> {
-			if (level.isClientSide() && agent != null && agent.mode != Config.Mode.BOT && player == Minecraft.getInstance().player
-				&& !player.getItemInHand(hand).isEmpty()) {
+			if (level.isClientSide() && player == Minecraft.getInstance().player && !player.getItemInHand(hand).isEmpty()) {
 				boolean replace = level.getBlockState(hit.getBlockPos()).canBeReplaced();
-				agent.tracker.onUseOnBlock(player, replace ? hit.getBlockPos() : hit.getBlockPos().relative(hit.getDirection()));
+				LINK.tracker().onUseOnBlock(player, replace ? hit.getBlockPos() : hit.getBlockPos().relative(hit.getDirection()));
 			}
 			return InteractionResult.PASS;
 		});
-		ClientPlayerBlockBreakEvents.AFTER.register((level, player, pos, state) -> {
-			if (agent != null && agent.mode != Config.Mode.BOT) {
-				agent.tracker.onBreak(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath());
-			}
-		});
+		ClientPlayerBlockBreakEvents.AFTER.register((level, player, pos, state) ->
+			LINK.tracker().onBreak(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath()));
 
-		// chat for Local AI's leader (only while the AI runs)
+		// chat, for Local AI's leader (only while the AI runs)
 		ClientReceiveMessageEvents.CHAT.register((message, signed, sender, params, time) -> {
-			if (agent != null) ChatFeed.add(message.getString());
+			if (!"off".equals(LINK.control())) ChatFeed.add(message.getString());
 		});
 		ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
-			if (agent != null && !overlay) ChatFeed.add(message.getString());
+			if (!"off".equals(LINK.control()) && !overlay) ChatFeed.add(message.getString());
 		});
 
 		ClientCommandRegistrationCallback.EVENT.register((dispatcher, buildContext) -> dispatcher.register(
 			literal("aicontrol").executes(ctx -> {
-				openEditor = true;
+				say(Minecraft.getInstance(), LocalAi.open());
 				return 1;
 			}).then(literal("start").executes(ctx -> {
-				if (agent == null) toggle(Minecraft.getInstance());
+				if ("off".equals(LINK.control())) LINK.toggle(Minecraft.getInstance());
 				return 1;
 			})).then(literal("stop").executes(ctx -> {
-				stop(Minecraft.getInstance());
+				if (!"off".equals(LINK.control())) LINK.toggle(Minecraft.getInstance());
 				return 1;
 			}))));
 	}
@@ -149,112 +134,17 @@ public final class AiControlClient implements ClientModInitializer {
 		*///?}
 	}
 
-	public static boolean running() {
-		return agent != null;
+	/** Server thread: the bot to move. */
+	static void setBot(BotDriver b) {
+		serverBot = b;
 	}
 
-	public static Agent agent() {
-		return agent;
-	}
-
-	public static void toggle(Minecraft mc) {
-		if (agent != null) {
-			stop(mc);
-			return;
-		}
-		if (mc.player == null) return;
-		Config.Mode mode = Config.mode;
-		IntegratedServer server = mc.getSingleplayerServer();
-		if (mode == Config.Mode.BOT && server == null) {
-			say(mc, "A bot player needs a world you host (singleplayer or Open to LAN).");
-			return;
-		}
-		if (Config.graph.outputs().stream().allMatch(t -> t == NodeType.OUT_CHAT) && mode != Config.Mode.WATCH) {
-			say(mc, "The AI has nothing it may do: press K and wire the Local AI node to at least one output.");
-			return;
-		}
-		if (Config.graph.rewards().isEmpty()) {
-			say(mc, "No point nodes are wired, so the AI can't learn: press K and wire some into Score.");
-			return;
-		}
-		inputs = Config.graph.inputs();
-		Agent a = new Agent(mode, Config.graph, text -> mc.execute(() -> say(mc, text)));
-		if (mode != Config.Mode.BOT) {
-			a.extras = () -> SENSES.extras(inputs);
-			SENSES.start(mc, inputs);
-		}
-		if (mode == Config.Mode.WATCH) {
-			WATCHER.take(); // start from a clean slate
-			a.humanActions = WATCHER::take;
-		}
-		ChatFeed.take(); // only what's said from now on
-		if (mode == Config.Mode.TAKE_OVER) {
-			a.talk = line -> mc.execute(() -> {
-				if (mc.player != null && agent == a) mc.player.connection.sendChat(line);
-			});
-		}
-		agent = a;
-		if (mode == Config.Mode.BOT) {
-			BotDriver driver = new BotDriver(server, mc.player.getUUID(), Config.botName, a);
-			a.talk = line -> server.execute(() -> driver.chat(line));
-			server.execute(() -> bot = driver);
-		}
-		say(mc, "Connecting to Local AI…");
-	}
-
-	public static void stop(Minecraft mc) {
-		stop(mc, true);
-	}
-
-	private static void stop(Minecraft mc, boolean announce) {
-		Agent a = agent;
-		if (a == null) return;
-		agent = null;
-		a.stop();
-		TAKE_OVER.release(mc);
-		SENSES.stop(mc);
-		BotDriver b = bot;
-		IntegratedServer server = mc.getSingleplayerServer();
-		if (b != null && server != null) {
-			server.execute(() -> {
-				b.remove();
-				if (bot == b) bot = null;
-			});
-		} else {
-			bot = null;
-		}
-		if (announce) say(mc, "AI stopped. Score: " + Math.round(a.score()));
-	}
-
-	private static void tickClient(Minecraft mc) {
-		Agent a = agent;
-		if (a == null) return;
-		if (mc.player == null || mc.level == null) {
-			stop(mc);
-			return;
-		}
-		if (a.state() == Agent.State.FAILED) {
-			stop(mc, false); // the reason is already on screen
-			return;
-		}
-		if (a.mode == Config.Mode.BOT) return; // the bot runs on the server thread
-		if (Compat.screen(mc) != null) {
-			// menus open: the AI waits (and lets go of the keys)
-			TAKE_OVER.release(mc);
-			return;
-		}
-		SENSES.tick(mc, inputs);
-		if (a.mode == Config.Mode.WATCH) {
-			WATCHER.tick(mc, mc.player);
-			a.tick(mc.player);
-		} else {
-			a.tick(mc.player);
-			TAKE_OVER.apply(mc, mc.player, a.runner.tick());
-		}
+	static void clearBot(BotDriver b) {
+		if (serverBot == b) serverBot = null;
 	}
 
 	static void say(Minecraft mc, String text) {
-		if (mc.player == null) return;
+		if (mc.player == null || text == null || text.isBlank()) return;
 		//? if >=26.1 {
 		mc.player.sendOverlayMessage(Component.literal(text));
 		//?} else {

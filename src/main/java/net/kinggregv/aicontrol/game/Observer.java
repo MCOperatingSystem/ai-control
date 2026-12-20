@@ -20,12 +20,12 @@ package net.kinggregv.aicontrol.game;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import net.kinggregv.aicontrol.graph.NodeType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -44,7 +44,7 @@ import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
-/** Builds what the AI sees from a player (your own player, or the bot), only for the inputs wired into the AI. */
+/** Builds what the game shows about a player (your own player, or the bot), only the parts Local AI asks for. */
 public final class Observer {
 	public static final double REACH = 4.5;
 	private static final int ENTITY_RANGE = 24;
@@ -57,13 +57,15 @@ public final class Observer {
 
 	private Observer() {}
 
-	public static JsonObject observe(Player p, Set<NodeType> inputs) {
+	/** What the game shows, only the parts Local AI asked for (player, looking_at, entities, blocks, inventory, features). */
+	public static JsonObject observe(Player p, Collection<String> want) {
 		JsonObject o = new JsonObject();
-		if (inputs.contains(NodeType.IN_PLAYER)) o.add("player", player(p));
-		if (inputs.contains(NodeType.IN_LOOKING)) o.add("looking_at", lookingAt(p));
-		if (inputs.contains(NodeType.IN_ENTITIES)) o.add("entities", entities(p));
-		if (inputs.contains(NodeType.IN_BLOCKS)) o.add("blocks", blocks(p));
-		if (inputs.contains(NodeType.IN_INVENTORY)) o.add("inventory", inventory(p));
+		if (want.contains("player")) o.add("player", player(p));
+		if (want.contains("looking_at")) o.add("looking_at", lookingAt(p));
+		if (want.contains("entities")) o.add("entities", entities(p));
+		if (want.contains("blocks")) o.add("blocks", blocks(p));
+		if (want.contains("inventory")) o.add("inventory", inventory(p));
+		if (!want.contains("features")) return o;
 		o.addProperty("features_version", FEATURES_VERSION);
 		JsonArray f = new JsonArray();
 		for (float v : features(p)) f.add(Math.round(v * 1000) / 1000.0);

@@ -18,39 +18,39 @@
 package net.kinggregv.aicontrol.client;
 
 import net.kinggregv.aicontrol.client.mixin.KeyMappingAccessor;
-import net.kinggregv.aicontrol.game.Actions;
+import net.kinggregv.aicontrol.game.Input;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.util.Mth;
 
-/** "Take over my player": presses your keys and moves your mouse for the AI. */
+/** "Take over me": presses your keys and moves your mouse as Local AI says. */
 final class TakeOver {
 	private boolean pressed;
 
-	void apply(Minecraft mc, LocalPlayer p, Actions.Controls c) {
+	void apply(Minecraft mc, LocalPlayer p, Input c) {
 		Options o = mc.options;
+		boolean once = c.takeOnce();
 		pressed = true;
-		hold(o.keyUp, c.forward > 0.3f, false);
-		hold(o.keyDown, c.forward < -0.3f, false);
-		hold(o.keyLeft, c.strafe < -0.3f, false);
-		hold(o.keyRight, c.strafe > 0.3f, false);
-		hold(o.keyJump, c.jump, false);
-		hold(o.keyShift, c.sneak, o.toggleCrouch().get());
-		hold(o.keySprint, c.sprint, o.toggleSprint().get());
-		hold(o.keyAttack, c.attackHold, false);
-		hold(o.keyUse, c.useHold, false);
+		hold(o.keyUp, c.held("forward"), false);
+		hold(o.keyDown, c.held("back"), false);
+		hold(o.keyLeft, c.held("left"), false);
+		hold(o.keyRight, c.held("right"), false);
+		hold(o.keyJump, c.held("jump"), false);
+		hold(o.keyShift, c.held("sneak"), o.toggleCrouch().get());
+		hold(o.keySprint, c.held("sprint"), o.toggleSprint().get());
+		hold(o.keyAttack, c.held("attack"), false);
+		hold(o.keyUse, c.held("use"), false);
+		if (!once) return;
 		if (c.attackClick) click(o.keyAttack);
 		if (c.useClick) click(o.keyUse);
 		if (c.hotbar >= 0 && c.hotbar < 9) click(o.keyHotbarSlots[c.hotbar]);
 
 		float yaw = p.getYRot(), pitch = p.getXRot();
-		if (c.snapPitchOnly) {
-			pitch = c.snapPitch;
-		} else if (!Float.isNaN(c.snapYaw)) {
+		if (!Float.isNaN(c.snapPitch)) {
 			// shortest turn to the asked angle, so the view doesn't spin round
-			yaw += Mth.wrapDegrees(c.snapYaw - yaw);
+			if (!Float.isNaN(c.snapYaw)) yaw += Mth.wrapDegrees(c.snapYaw - yaw);
 			pitch = c.snapPitch;
 		}
 		if (yaw != p.getYRot() || pitch != p.getXRot() || c.turnYaw != 0 || c.turnPitch != 0) {
